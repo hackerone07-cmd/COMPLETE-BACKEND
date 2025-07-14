@@ -173,7 +173,7 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
       incomingRefreshToken,
       process.env.REFRESH_TOKEN_SECRET,
     );
-  
+
     const user = await User.findById(decodedToken?._id);
     if (!user) {
       throw new ApiError(401, "invalid refresh token");
@@ -181,34 +181,142 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
     if (incomingRefreshToken !== user?.refreshToken) {
       throw new ApiError(401, " refresh token is expired");
     }
-  
+
     const options = {
       httpOnly: true,
-      secure: true
-    }
-  
-     const {accessToken,newRefreshToken} = await generateAccessAndRefreshToken(user._id)
-  
-     return res
-     .status(200)
-     .cookie("accessToken", accessToken, options)
-     .cookie("refreshToken", newRefreshToken, options)
-     .json(
-      new ApiResponse(
+      secure: true,
+    };
+
+    const { accessToken, newRefreshToken } =
+      await generateAccessAndRefreshToken(user._id);
+
+    return res
+      .status(200)
+      .cookie("accessToken", accessToken, options)
+      .cookie("refreshToken", newRefreshToken, options)
+      .json(
+        new ApiResponse(
           200,
-          
-              {accessToken, refreshToken: newRefreshToken}, 
-              "access token refreshed successfully  "
-          
-      )
-     )
+
+          { accessToken, refreshToken: newRefreshToken },
+          "access token refreshed successfully  ",
+        ),
+      );
   } catch (error) {
-    throw new ApiError(401,error?.message || "invalid refresh token"
-    )
-    
+    throw new ApiError(401, error?.message || "invalid refresh token");
   }
-
-
 });
 
-export { registerUser, logOutUser, logInUser, refreshAccessToken };
+const changeCurrentPassword = asyncHandler(async (req, res) => {
+  const { oldPassword, newPassword } = req.body;
+
+  const user = User.findById(req.user?._id);
+  const isPasswordCorrect = await user.isPasswordCorrect(oldPassword);
+  if (!isPasswordCorrect) {
+    throw new ApiError(400, "invalid old password");
+
+    user.password = newPassword;
+    await user.save({ validateBeforeSave: false });
+
+    return res
+      .status(200)
+      .json(new ApiResponse(200, {}, "password changed successfully "));
+  }
+});
+
+const getCurrentUser = asyncHandler(async (req, res) => {
+  return (res.status(200), json(200, {}, "current user fetched successfully"));
+});
+
+const updateAccountDetails = asyncHandler(async (req, res) => {   
+  const { fullName, email } = req.body;
+
+  if (!fullName && !email) {
+    throw new ApiError(400, "all fields are required  ");
+  }
+  User.findByIdAndUpdate(
+    req.user?._id,
+    {
+      $set: {
+        fullName,
+        email: email,
+      },
+    },
+    { new: true },
+  ).select(" -password");
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, user, "account date updated successfully"));
+});
+
+const updateUserAvatar = asyncHandler(async(req,res) =>{
+   const avatarLocalPath =  req.file?.path
+   if(!avatarLocalPath){
+    throw new ApiError(401," avatar file is missing")
+   }
+
+   const avatar  = await uploadOnCloudinary(avatarLocalPath)
+   if(!avatar.url){
+        throw new ApiError(401," error while loading on avatar")
+
+   }
+
+  const user =  await  User.findByIdAndUpdate(
+    req.user?._id,
+    {
+      $set:{
+        avatar: avatar.url,
+      }
+      
+    },
+    {new: true}
+   ).select(" -password")
+
+    return res.status(200)
+   .json(
+    new ApiResponse(200,user, "avatar image updated successfully ")
+   )
+})
+
+const updateUserCoverImage = asyncHandler(async(req,res) =>{
+   const coverImageLocalPath =  req.file?.path
+   if(!coverImageLocalPath){
+    throw new ApiError(401,"cover image file is missing")
+   }
+
+   const coverImage  = await uploadOnCloudinary(coverImageLocalPath)
+   if(!coverImage.url){
+        throw new ApiError(401," error while loading on image file")
+
+   }
+
+  const user = await  User.findByIdAndUpdate(
+    req.user?._id,
+    {
+      $set:{
+        coverImage: coverImage.url,
+      }
+      
+    },
+    {new: true}
+   ).select(" -password")
+
+   return res.status(200)
+   .json(
+    new ApiResponse(200,user, "cover image updated successfully ")
+   )
+})
+
+
+export {
+  registerUser,
+  logOutUser,
+  logInUser,
+  refreshAccessToken,
+  getCurrentUser,
+  updateAccountDetails,
+  updateUserCoverImage,
+  updateUserAvatar
+
+};
