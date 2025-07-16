@@ -4,7 +4,6 @@ import { User } from "../models/user.model.js";
 import { uploadOnCloudinary } from "../utils/cloudinary.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import jwt from "jsonwebtoken";
-import { cookies } from "next/headers.js";
 import mongoose from "mongoose";
 const generateAccessAndRefreshToken = async (userId) => {
   try {
@@ -140,8 +139,8 @@ const logOutUser = asyncHandler(async (req, res) => {
   await User.findByIdAndUpdate(
     req.user._id,
     {
-      $set: {
-        refreshToken: undefined,
+      $unset: {
+        refreshToken: 1,
       },
     },
     {
@@ -209,25 +208,44 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
 });
 
 const changeCurrentPassword = asyncHandler(async (req, res) => {
+  // Check if req.body exists and extract passwords
   const { oldPassword, newPassword } = req.body;
 
-  const user = User.findById(req.user?._id);
+  if (!oldPassword || !newPassword) {
+    throw new ApiError(400, "Both old and new passwords are required.");
+  }
+
+  // Ensure the user exists
+  const user = await User.findById(req.user?._id);
+  if (!user) {
+    throw new ApiError(404, "User not found");
+  }
+
+  // Verify the current password
   const isPasswordCorrect = await user.isPasswordCorrect(oldPassword);
   if (!isPasswordCorrect) {
-    throw new ApiError(400, "invalid old password");
-
-    user.password = newPassword;
-    await user.save({ validateBeforeSave: false });
-
-    return res
-      .status(200)
-      .json(new ApiResponse(200, {}, "password changed successfully "));
+    throw new ApiError(400, "Invalid old password");
   }
+
+  // Update the password
+  user.password = newPassword;
+  await user.save({ validateBeforeSave: false });
+
+  // Send success response
+  return res
+    .status(200)
+    .json(new ApiResponse(200, {}, "Password changed successfully"));
 });
 
-const getCurrentUser = asyncHandler(async (req, res) => {
-  return (res.status(200), json(200, {}, "current user fetched successfully"));
-});
+const getCurrentUser = asyncHandler(async(req, res) => {
+    return res
+    .status(200)
+    .json(new ApiResponse(
+        200,
+        req.user,
+        "User fetched successfully"
+    ))
+})
 
 const updateAccountDetails = asyncHandler(async (req, res) => {
   const { fullName, email } = req.body;
@@ -307,19 +325,29 @@ const getUserChannelProfile = asyncHandler(async (req, res) => {
   const { username } = req.params;
 
   if (!username?.trim()) {
-    throw new ApiError(401, " username is missing");
+    throw new ApiError(401, "Username is missing");
   }
+
+  // 🔍 Check if user exists before aggregating
+  const userExists = await User.findOne({
+    username: { $regex: new RegExp(`^${username}$`, "i") },
+  });
+
+  if (!userExists) {
+    throw new ApiError(404, "User not found — basic check");
+  }
+
+  // 🧩 Aggregation Pipeline for channel details
   const channel = await User.aggregate([
     {
       $match: {
-        username: username?.toLowerCase(),
+        _id: userExists._id, // ✅ Use the found user's ID
       },
     },
-
     {
       $lookup: {
         from: "subscription",
-        localField: " _id",
+        localField: "_id",
         foreignField: "channel",
         as: "subscriber",
       },
@@ -327,22 +355,18 @@ const getUserChannelProfile = asyncHandler(async (req, res) => {
     {
       $lookup: {
         from: "subscription",
-        localField: " _id",
+        localField: "_id",
         foreignField: "subscriber",
         as: "subscribedTo",
       },
     },
     {
       $addFields: {
-        subscribersCount: {
-          $size: "$subscription",
-        },
-        channelsSubscribedToCount: {
-          $size: "$subscribedTo",
-        },
+        subscribersCount: { $size: "$subscriber" },
+        channelsSubscribedToCount: { $size: "$subscribedTo" },
         isSubscribed: {
           $cond: {
-            if: { $in: [req.user?._id, "$subscribers.subscriber"] },
+            if: { $in: [req.user?._id, "$subscriber.subscriber"] },
             then: true,
             else: false,
           },
@@ -362,13 +386,17 @@ const getUserChannelProfile = asyncHandler(async (req, res) => {
       },
     },
   ]);
-  if (!channel?.length) {
-    throw new ApiError(404, " channel does not exist");
+
+  // ✅ Defensive check, but channel[0] should exist
+  if (!Array.isArray(channel) || channel.length === 0) {
+    throw new ApiError(404, "Channel aggregation failed");
   }
+
   return res
     .status(200)
-    .json(new ApiResponse(200, " user channel fetched successfully"));
+    .json(new ApiResponse(200, channel[0], "User channel fetched successfully"));
 });
+
 
 const getWatchHistory = asyncHandler(async (req, res) => {
   const user = await User.aggregate([
@@ -417,7 +445,7 @@ const getWatchHistory = asyncHandler(async (req, res) => {
   return res
   .status(200)
   .json(
-    new ApiResponse(200,user[0].watchHistory)
+    new ApiResponse(200,user[0].watchHistory, "Watch history fetched successfully")
   )
 });
 
