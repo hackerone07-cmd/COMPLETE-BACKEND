@@ -266,7 +266,7 @@ const updateAccountDetails = asyncHandler(async (req, res) => {
 
   return res
     .status(200)
-    .json(new ApiResponse(200, user, "account date updated successfully"));
+    .json(new ApiResponse(200, User, "account date updated successfully"));
 });
 
 const updateUserAvatar = asyncHandler(async (req, res) => {
@@ -328,7 +328,7 @@ const getUserChannelProfile = asyncHandler(async (req, res) => {
     throw new ApiError(401, "Username is missing");
   }
 
-  // 🔍 Check if user exists before aggregating
+  // Check if user exists before aggregating
   const userExists = await User.findOne({
     username: { $regex: new RegExp(`^${username}$`, "i") },
   });
@@ -337,7 +337,7 @@ const getUserChannelProfile = asyncHandler(async (req, res) => {
     throw new ApiError(404, "User not found — basic check");
   }
 
-  // 🧩 Aggregation Pipeline for channel details
+  // Aggregation Pipeline for channel details
   const channel = await User.aggregate([
     {
       $match: {

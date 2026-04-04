@@ -1,6 +1,6 @@
 import mongoose, { mongo, Schema} from 'mongoose'
 
-const playlistScehma = new Schema({
+const playlistSchema = new Schema({
     name:{
         type: String,
       required: true
@@ -21,4 +21,4 @@ const playlistScehma = new Schema({
     }
 },{timestamps:true})
 
-export const Playlist = mongoose.model("Playlist",playlistScehma)
+export const Playlist = mongoose.model("Playlist",playlistSchema)
